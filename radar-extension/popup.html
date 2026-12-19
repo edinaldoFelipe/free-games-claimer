@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Radar de Jogos Grátis</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="top">
+    <img src="icons/icon32.png" alt="" width="22" height="22">
+    <h1>Radar de Jogos Grátis</h1>
+    <button id="btn-refresh" class="icon-btn" title="Buscar agora" aria-label="Buscar agora">↻</button>
+    <button id="btn-settings" class="icon-btn" title="Configurações" aria-label="Configurações">⚙</button>
+  </header>
+
+  <main id="view-list">
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="available">Disponíveis <span class="count"></span></button>
+      <button role="tab" data-tab="upcoming">Em breve <span class="count"></span></button>
+      <button role="tab" data-tab="acquired">Adquiridos <span class="count"></span></button>
+      <button role="tab" data-tab="ignored">Ignorados <span class="count"></span></button>
+    </nav>
+    <div class="filters">
+      <input id="search" type="search" placeholder="Buscar pelo nome…" aria-label="Buscar pelo nome">
+      <select id="store-filter" aria-label="Filtrar por loja">
+        <option value="">Todas as lojas</option>
+      </select>
+    </div>
+    <div id="errors" class="banner" hidden></div>
+    <ul id="list" class="list"></ul>
+    <p id="empty" class="empty" hidden></p>
+  </main>
+
+  <section id="view-settings" hidden>
+    <h2>Fontes de busca</h2>
+    <div id="set-sources" class="checks"></div>
+
+    <h2>Lojas que me interessam</h2>
+    <div id="set-stores" class="chips"></div>
+
+    <h2>Preferências</h2>
+    <div class="checks">
+      <label><input type="checkbox" id="set-dlc"> Incluir DLCs, pacotes e itens de jogo</label>
+      <label><input type="checkbox" id="set-notify"> Notificar quando surgir um jogo novo</label>
+      <label class="row">Buscar a cada
+        <select id="set-interval">
+          <option value="1">1 hora</option>
+          <option value="3">3 horas</option>
+          <option value="6">6 horas</option>
+          <option value="12">12 horas</option>
+          <option value="24">24 horas</option>
+        </select>
+      </label>
+    </div>
+
+    <h2>Backup</h2>
+    <p class="hint">Guarda seus "adquiridos" e "ignorados". Se você remover a extensão, eles se perdem sem backup.</p>
+    <div class="actions">
+      <button id="btn-export" class="btn">Exportar</button>
+      <button id="btn-import" class="btn">Importar</button>
+      <input id="file-import" type="file" accept="application/json" hidden>
+    </div>
+
+    <button id="btn-back" class="btn btn-primary wide">Voltar para a lista</button>
+  </section>
+
+  <footer>
+    <span id="status"></span>
+    <span>Dados: <a href="https://www.gamerpower.com" target="_blank" rel="noopener">GamerPower</a>, Epic, Steam, GOG</span>
+  </footer>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
