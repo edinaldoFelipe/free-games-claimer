@@ -17,6 +17,7 @@ let query = '';
 let storeFilter = '';
 let toastTimer = null;
 let unlocked = false; // só em memória: fechar o popup bloqueia de novo
+let incognitoFailed = false; // se a janela anônima falhar, os cards privados ganham o botão "Copiar link"
 
 // Cria elementos sem innerHTML: os textos vêm de APIs externas e nunca são tratados como HTML.
 function h(tag, props = {}, ...children) {
@@ -116,6 +117,34 @@ function showToast(text, undo) {
   toastTimer = setTimeout(() => { t.hidden = true; }, TOAST_MS);
 }
 
+async function copyUrl(url) {
+  try {
+    await navigator.clipboard.writeText(url);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Abre numa janela anônima. Se não der (bloqueado por política, por exemplo), copia o link.
+async function openIncognito(g) {
+  try {
+    await chrome.windows.create({ url: g.url, incognito: true, focused: true });
+    return;
+  } catch {
+    incognitoFailed = true;
+    renderList();
+  }
+  const copied = await copyUrl(g.url);
+  showToast(copied
+    ? 'Não foi possível abrir a janela anônima. Link copiado: cole numa aba anônima.'
+    : 'Não foi possível abrir a janela anônima nem copiar o link.');
+}
+
+async function copyPrivate(g) {
+  showToast(await copyUrl(g.url) ? 'Link copiado.' : 'Não foi possível copiar o link.');
+}
+
 async function hideFromPrivate(g) {
   await hidePrivate(g.id);
   showToast(`"${g.title}" ocultado.`, () => hidePrivate(g.id, false));
@@ -145,7 +174,8 @@ function card(g) {
       h('button', { class: 'btn btn-ghost', onclick: () => act(g, 'ignored') }, 'Ignorar'),
     ],
     private: [
-      h('button', { class: 'btn btn-primary', onclick: openStore }, 'Abrir'),
+      h('button', { class: 'btn btn-primary', onclick: () => openIncognito(g), title: 'Abre numa janela anônima' }, 'Abrir'),
+      incognitoFailed ? h('button', { class: 'btn', onclick: () => copyPrivate(g) }, 'Copiar link') : null,
       h('button', { class: 'btn btn-ghost', onclick: () => hideFromPrivate(g) }, 'Ocultar'),
     ],
     acquired: [
@@ -394,7 +424,7 @@ async function renderSetup() {
   const pw2 = h('input', { type: 'password', placeholder: 'Repita a senha', autocomplete: 'new-password', required: true });
   const useBio = h('input', { type: 'checkbox', checked: bio });
   lockForm({
-    title: 'Área privada (+18)',
+    title: 'Área privada',
     text: 'Lista jogos grátis adultos do itch.io. Ela não aparece em lugar nenhum: para abrir, segure o ícone do radar no topo por 2 segundos. '
       + (bio ? 'O acesso pede a biometria do sistema; a senha fica como reserva.' : 'Este aparelho não tem biometria disponível: o acesso será por senha.'),
     fields: [pw, pw2, bio ? h('label', {}, useBio, 'Usar biometria (Touch ID / Windows Hello)') : null],
