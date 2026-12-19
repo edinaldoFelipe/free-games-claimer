@@ -175,36 +175,52 @@ async function fetchSteam(settings) {
   return lists.flat();
 }
 
-async function fetchSteamCategory(kind) {
-  const data = await getJson(`https://store.steampowered.com/search/results/?query&start=0&count=100&maxprice=free&specials=1&infinite=1&cc=br&l=portuguese&category1=${STEAM_CATEGORIES[kind]}`);
-  const html = data?.results_html || '';
-  const games = [];
-  // O service worker não tem DOMParser; cada resultado é um <a class="search_result_row">.
-  for (const row of html.split('<a ').slice(1)) {
+// O service worker não tem DOMParser; cada resultado é um <a class="search_result_row">.
+function parseSteamRows(html) {
+  const rows = [];
+  for (const row of (html || '').split('<a ').slice(1)) {
     if (!row.includes('search_result_row')) continue;
-    const price = row.match(/data-price-final="(\d+)"/);
-    if (!price || price[1] !== '0') continue; // a busca às vezes traz itens que não estão grátis
     const title = row.match(/<span class="title">([\s\S]*?)<\/span>/)?.[1];
     const href = row.match(/href="([^"]+)"/)?.[1];
     if (!title || !href) continue;
-    const name = decodeEntities(title.trim());
     const original = row.match(/discount_original_price">\s*([^<]+?)\s*</)?.[1];
-    games.push({
-      id: gameId('steam', name),
-      title: name,
-      store: 'steam',
-      kind,
+    const final = row.match(/discount_final_price">\s*([^<]+?)\s*</)?.[1];
+    const reviews = row.match(/(?:das|of the)\s+([\d.,]+)\s/)?.[1];
+    rows.push({
+      title: decodeEntities(title.trim()),
       url: href.replace(/\?snr=[^"]*$/, ''),
       image: row.match(/<img src="([^"]+)"/)?.[1] || null,
-      worth: original ? decodeEntities(original) : null,
+      priceFinal: Number(row.match(/data-price-final="(\d+)"/)?.[1] ?? NaN),
+      discount: Number(row.match(/data-discount="(\d+)"/)?.[1] || 0),
+      original: original ? decodeEntities(original) : null,
+      final: final ? decodeEntities(final) : null,
+      reviews: reviews ? Number(reviews.replace(/\D/g, '')) : 0,
+    });
+  }
+  return rows;
+}
+
+// "R$ 1.234,56" -> 1234.56
+const parseBrl = s => (s ? Number(s.replace(/[^\d,]/g, '').replace(',', '.')) || 0 : 0);
+
+async function fetchSteamCategory(kind) {
+  const data = await getJson(`https://store.steampowered.com/search/results/?query&start=0&count=100&maxprice=free&specials=1&infinite=1&cc=br&l=portuguese&category1=${STEAM_CATEGORIES[kind]}`);
+  return parseSteamRows(data?.results_html)
+    .filter(r => r.priceFinal === 0) // a busca às vezes traz itens que não estão grátis
+    .map(r => ({
+      id: gameId('steam', r.title),
+      title: r.title,
+      store: 'steam',
+      kind,
+      url: r.url,
+      image: r.image,
+      worth: r.original,
       description: '',
       endsAt: null,
       startsAt: null,
       upcoming: false,
       source: 'Steam',
-    });
-  }
-  return games;
+    }));
 }
 
 /* ---------- GOG (catálogo: promoções com preço final 0) ---------- */
@@ -280,4 +296,126 @@ export async function fetchAll(settings) {
     }
   });
   return { games: anyOk ? games : null, errors };
+}
+
+/* ---------- Big off: jogos caros ou populares com 90% ou mais de desconto ---------- */
+
+export const BIG_OFF_MIN_DISCOUNT = 90;
+const BIG_OFF_MIN_PRICE = 40; // R$: preço normal a partir do qual o jogo conta como "caro"
+const BIG_OFF_STEAM_PAGES = 5; // a busca vem ordenada por relevância: as primeiras páginas são os jogos populares
+
+const bigOffDeal = (store, p) => ({
+  id: gameId(store, p.title),
+  title: p.title,
+  store,
+  kind: 'game',
+  url: p.url,
+  image: p.image,
+  worth: p.worth,
+  price: p.price,
+  discount: p.discount,
+  description: '',
+  endsAt: null,
+  startsAt: null,
+  upcoming: false,
+  deal: true,
+  source: STORES[store],
+});
+
+async function bigOffSteam() {
+  const pages = await Promise.all(Array.from({ length: BIG_OFF_STEAM_PAGES }, (_, i) =>
+    getJson(`https://store.steampowered.com/search/results/?query&start=${i * 100}&count=100&specials=1&infinite=1&cc=br&l=portuguese&category1=998`)));
+  return pages.flatMap(d => parseSteamRows(d?.results_html))
+    .filter(r => r.discount >= BIG_OFF_MIN_DISCOUNT && r.discount < 100 && r.priceFinal > 0)
+    .filter(r => parseBrl(r.original) >= BIG_OFF_MIN_PRICE || r.reviews >= 2000)
+    .map(r => bigOffDeal('steam', { ...r, worth: r.original, price: r.final }));
+}
+
+async function bigOffGog() {
+  const data = await getJson('https://catalog.gog.com/v1/catalog?limit=100&discounted=eq:true&order=desc:trending&productType=in:game,pack&countryCode=BR&currencyCode=BRL');
+  const deals = [];
+  for (const p of data?.products || []) {
+    const final = Number(p.price?.finalMoney?.amount);
+    const base = Number(p.price?.baseMoney?.amount);
+    if (!(base > 0) || !(final > 0)) continue;
+    const discount = Math.round((1 - final / base) * 100);
+    if (discount < BIG_OFF_MIN_DISCOUNT) continue;
+    if (base < BIG_OFF_MIN_PRICE && !(p.reviewsCount >= 300)) continue;
+    deals.push(bigOffDeal('gog', {
+      title: p.title,
+      url: p.storeLink || `https://www.gog.com/game/${p.slug}`,
+      image: p.coverHorizontal || null,
+      worth: p.price?.base?.replace(/\u00a0/g, ' ') || null,
+      price: p.price?.final?.replace(/\u00a0/g, ' ') || null,
+      discount,
+    }));
+  }
+  return deals;
+}
+
+// Mesmo formato de fetchAll. Só consulta as lojas ativadas nas fontes.
+export async function fetchBigOff(settings) {
+  const fetchers = { steam: bigOffSteam, gog: bigOffGog };
+  const enabled = Object.keys(fetchers).filter(k => settings.sources[k]);
+  const results = await Promise.allSettled(enabled.map(k => fetchers[k]()));
+  const errors = [];
+  const deals = {};
+  let anyOk = !enabled.length;
+  results.forEach((r, i) => {
+    if (r.status === 'rejected') {
+      errors.push(`Big off (${enabled[i]}): ${r.reason?.message || r.reason}`);
+      return;
+    }
+    anyOk = true;
+    for (const d of r.value) deals[d.id] ??= d;
+  });
+  return { deals: anyOk ? deals : null, errors };
+}
+
+/* ---------- Área privada (itch.io: jogos grátis com tags adultas) ---------- */
+
+const PRIVATE_FEEDS = ['https://itch.io/games/free/tag-adult.xml', 'https://itch.io/games/free/tag-erotic.xml'];
+
+async function getText(url) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS), cache: 'no-store', credentials: 'omit' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.text();
+}
+
+const xmlTag = (item, tag) => {
+  const m = item.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`));
+  return m ? decodeEntities(m[1].replace(/^<!\[CDATA\[|\]\]>$/g, '').trim()) : '';
+};
+
+function parseItchFeed(xml) {
+  return xml.split('<item>').slice(1).map(item => {
+    const title = xmlTag(item, 'plainTitle') || xmlTag(item, 'title');
+    const url = xmlTag(item, 'link');
+    if (!title || !/^https:\/\//.test(url)) return null;
+    return {
+      id: gameId('itch', title),
+      title,
+      store: 'itch',
+      kind: 'game',
+      url,
+      image: xmlTag(item, 'imageurl') || null,
+      worth: null,
+      description: xmlTag(item, 'description').replace(/<[^>]*>/g, '').trim().slice(0, 300),
+      endsAt: null,
+      startsAt: null,
+      upcoming: false,
+      source: 'itch.io',
+    };
+  }).filter(Boolean);
+}
+
+export async function fetchPrivate() {
+  const results = await Promise.allSettled(PRIVATE_FEEDS.map(u => getText(u).then(parseItchFeed)));
+  const games = {};
+  const errors = [];
+  for (const r of results) {
+    if (r.status === 'rejected') errors.push(`itch.io: ${r.reason?.message || r.reason}`);
+    else for (const g of r.value) games[g.id] ??= g;
+  }
+  return { games: errors.length === results.length ? null : games, errors };
 }

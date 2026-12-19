@@ -19,6 +19,8 @@ A extensão **não faz login nem resgata nada sozinha** e não pede nenhuma senh
 
 Quando o mesmo jogo aparece em mais de uma fonte, ele é mostrado uma vez só.
 
+**Big off:** aba à parte com jogos **caros ou populares com 90% ou mais de desconto** (não são grátis). Vêm da busca da Steam (os mais relevantes da loja) e da lista "em alta" da GOG, e só entram jogos com preço normal a partir de R$ 40 ou com muitas análises. Dá para desligar em ⚙ → Preferências.
+
 Outras funções:
 - Busca automática a cada 3 horas (ajustável de 1 a 24 h).
 - Número de jogos pendentes no ícone da extensão.
@@ -56,7 +58,7 @@ Depois de baixar uma versão nova dos arquivos (`git pull` ou um novo ZIP), abra
 
 ## Privacidade
 
-- Nenhum dado pessoal sai do seu computador. A extensão só consulta (sem cookies) as quatro fontes listadas acima e carrega as capas dos jogos dos servidores de imagem delas.
+- Nenhum dado pessoal sai do seu computador. A extensão só consulta (sem cookies) as lojas e fontes que você ativou e carrega as capas dos jogos dos servidores de imagem delas.
 - O histórico e as configurações ficam no armazenamento local do Chrome (`chrome.storage.local`).
 - Permissões pedidas: `storage` (guardar a lista), `alarms` (busca periódica), `notifications` (avisos) e acesso aos endereços das quatro fontes.
 

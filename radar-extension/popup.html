@@ -7,7 +7,7 @@
 </head>
 <body>
   <header class="top">
-    <img src="icons/icon32.png" alt="" width="22" height="22">
+    <img id="logo" src="icons/icon32.png" alt="" width="22" height="22" draggable="false">
     <h1>Radar de Jogos Grátis</h1>
     <button id="btn-refresh" class="icon-btn" title="Buscar agora" aria-label="Buscar agora">↻</button>
     <button id="btn-settings" class="icon-btn" title="Configurações" aria-label="Configurações">⚙</button>
@@ -17,9 +17,16 @@
     <nav class="tabs" role="tablist">
       <button role="tab" data-tab="available">Disponíveis <span class="count"></span></button>
       <button role="tab" data-tab="upcoming">Em breve <span class="count"></span></button>
+      <button role="tab" data-tab="bigoff" title="Jogos caros ou populares com 90% ou mais de desconto">Big off <span class="count"></span></button>
       <button role="tab" data-tab="acquired">Adquiridos <span class="count"></span></button>
       <button role="tab" data-tab="ignored">Ignorados <span class="count"></span></button>
     </nav>
+    <div id="private-bar" class="private-bar" hidden>
+      <strong>Privado</strong> <span class="count"></span>
+      <span class="spacer"></span>
+      <button id="btn-private-off" class="btn btn-ghost" title="Desativa e apaga a área privada">Desativar</button>
+      <button id="btn-private-lock" class="btn">Bloquear</button>
+    </div>
     <div class="filters">
       <input id="search" type="search" placeholder="Buscar pelo nome…" aria-label="Buscar pelo nome">
       <select id="store-filter" aria-label="Filtrar por loja">
@@ -31,6 +38,8 @@
     <p id="empty" class="empty" hidden></p>
   </main>
 
+  <section id="view-lock" hidden></section>
+
   <section id="view-settings" hidden>
     <h2>Fontes de busca</h2>
     <div id="set-sources" class="checks"></div>
@@ -41,6 +50,7 @@
     <h2>Preferências</h2>
     <div class="checks">
       <label><input type="checkbox" id="set-dlc"> Incluir DLCs, pacotes e itens de jogo</label>
+      <label><input type="checkbox" id="set-bigoff"> Mostrar a aba Big off (jogos caros ou populares com 90%+ de desconto)</label>
       <label><input type="checkbox" id="set-notify"> Notificar quando surgir um jogo novo</label>
       <label class="row">Buscar a cada
         <select id="set-interval">

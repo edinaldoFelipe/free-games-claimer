@@ -15,6 +15,9 @@
 
 * { box-sizing: border-box; }
 
+/* Sem isso, regras como display:flex anulam o atributo hidden (era o que deixava o toast na tela). */
+[hidden] { display: none !important; }
+
 body {
   width: 440px;
   min-height: 300px;
@@ -55,12 +58,13 @@ button, select, input { font: inherit; color: inherit; }
 
 .tabs {
   display: flex;
-  gap: 4px;
+  gap: 2px;
   padding: 8px 12px 0;
 }
 .tabs button {
-  flex: 1;
-  padding: 7px 4px;
+  flex: 1 1 auto;
+  padding: 7px 3px;
+  font-size: 12px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: none;
@@ -69,7 +73,7 @@ button, select, input { font: inherit; color: inherit; }
   white-space: nowrap;
 }
 .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
-.tabs .count {
+.tabs .count, .private-bar .count {
   display: inline-block;
   min-width: 18px;
   padding: 0 5px;
@@ -133,6 +137,29 @@ button, select, input { font: inherit; color: inherit; }
 .tag.new { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
 .tag.dlc { background: #312e81; }
 .worth { text-decoration: line-through; }
+.tag.off { background: var(--danger); color: #fff; font-weight: 700; }
+.price { color: var(--accent); font-weight: 700; }
+
+#logo { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+.private-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 0;
+}
+.private-bar .spacer { flex: 1; }
+
+#view-lock { padding: 16px 18px 20px; display: grid; gap: 10px; }
+#view-lock h2 { font-size: 15px; margin: 0; }
+#view-lock input[type="password"] {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+#view-lock .error { color: var(--danger); font-size: 12px; margin: 0; min-height: 1em; }
+#view-lock .actions { justify-content: flex-end; }
 .soon { color: var(--danger); font-weight: 600; }
 .hint-opened { color: var(--warn); font-size: 12px; }
 

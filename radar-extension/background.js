@@ -30,10 +30,16 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
     const before = changes.settings.oldValue || {};
     const after = changes.settings.newValue || {};
     // Mudou fonte ou DLC: precisa buscar de novo. Mudou só loja: basta recalcular o contador.
-    if (JSON.stringify(before.sources) !== JSON.stringify(after.sources) || before.includeDlc !== after.includeDlc) {
+    if (JSON.stringify(before.sources) !== JSON.stringify(after.sources)
+      || before.includeDlc !== after.includeDlc || before.bigOff !== after.bigOff) {
       refresh();
       return;
     }
+  }
+  // Área privada acabou de ser ativada: busca os jogos dela.
+  if (changes.lock && changes.lock.newValue?.enabled && !changes.lock.oldValue?.enabled) {
+    refresh();
+    return;
   }
   if (changes.marks || changes.settings) updateBadge();
 });

@@ -1,5 +1,8 @@
 // Estado salvo em chrome.storage.local:
 //   games:    { [id]: game }  jogos encontrados na última busca
+//   deals:    { [id]: game }  Big off: jogos caros/populares com 90%+ de desconto (não são grátis)
+//   private:  { games: { [id]: game }, hidden: { [id]: timestamp }, errors }  área privada
+//   lock:     { enabled, salt, hash, iterations, credId }  acesso à área privada (fora do backup)
 //   marks:    { [id]: { status: 'acquired' | 'ignored', at, game } }  decisões do usuário (com cópia do jogo, para manter o histórico)
 //   opened:   { [id]: timestamp }  jogos cuja página você abriu pelo botão "Resgatar"
 //   seen:     { [id]: timestamp }  quando cada jogo ativo apareceu pela primeira vez (para o selo "Novo" e as notificações)
@@ -12,6 +15,7 @@ export const DEFAULT_SETTINGS = {
   intervalHours: 3,
   notify: true,
   includeDlc: false,
+  bigOff: true,
   sources: Object.fromEntries(Object.keys(SOURCES).map(k => [k, true])),
   stores: Object.fromEntries(Object.keys(STORES).map(k => [k, true])),
 };
@@ -24,9 +28,12 @@ const mergeSettings = (s = {}) => ({
 });
 
 export async function getState() {
-  const s = await chrome.storage.local.get(['games', 'marks', 'opened', 'seen', 'settings', 'meta']);
+  const s = await chrome.storage.local.get(['games', 'deals', 'private', 'lock', 'marks', 'opened', 'seen', 'settings', 'meta']);
   return {
     games: s.games || {},
+    deals: s.deals || {},
+    private: { games: {}, hidden: {}, errors: [], ...s.private },
+    lock: s.lock || { enabled: false },
     marks: s.marks || {},
     opened: s.opened || {},
     seen: s.seen || {},
@@ -90,4 +97,23 @@ export async function importBackup(data) {
   }
   await chrome.storage.local.set({ marks: merged, settings: mergeSettings(data.settings) });
   return Object.keys(merged).length - Object.keys(marks).length;
+}
+
+/* ---------- área privada ---------- */
+
+export async function hidePrivate(id, hidden = true) {
+  const { private: p = {} } = await chrome.storage.local.get('private');
+  const set = { ...p.hidden };
+  if (hidden) set[id] = Date.now();
+  else delete set[id];
+  await chrome.storage.local.set({ private: { ...p, hidden: set } });
+}
+
+export async function saveLock(lock) {
+  await chrome.storage.local.set({ lock });
+}
+
+// Desativa a área privada e apaga tudo o que ela guardou.
+export async function disablePrivate() {
+  await chrome.storage.local.remove(['lock', 'private']);
 }

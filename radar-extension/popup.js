@@ -1,17 +1,22 @@
 import { STORES, SOURCES } from './src/sources.js';
 import {
   getState, isWanted, setMark, clearMark, restoreMark, markOpened, saveSettings, exportBackup, importBackup,
+  hidePrivate, saveLock, disablePrivate,
 } from './src/storage.js';
+import { biometricAvailable, createLock, checkPassword, checkBiometric } from './src/lock.js';
 
 const $ = sel => document.querySelector(sel);
 const NEW_FOR_MS = 48 * 3600 * 1000;
 const SOON_MS = 48 * 3600 * 1000;
+const TOAST_MS = 3000;
+const SECRET_PRESS_MS = 2000; // segurar o ícone do topo por esse tempo abre a área privada
 
 let state = null;
 let tab = 'available';
 let query = '';
 let storeFilter = '';
 let toastTimer = null;
+let unlocked = false; // só em memória: fechar o popup bloqueia de novo
 
 // Cria elementos sem innerHTML: os textos vêm de APIs externas e nunca são tratados como HTML.
 function h(tag, props = {}, ...children) {
@@ -50,19 +55,28 @@ function deadline(g) {
 /* ---------- listas ---------- */
 
 function buildLists() {
-  const lists = { available: [], upcoming: [], acquired: [], ignored: [] };
+  const lists = { available: [], upcoming: [], bigoff: [], acquired: [], ignored: [], private: [] };
   for (const g of Object.values(state.games)) {
     if (state.marks[g.id] || !isWanted(g, state.settings)) continue;
     (g.upcoming ? lists.upcoming : lists.available).push(g);
   }
+  if (state.settings.bigOff) {
+    for (const g of Object.values(state.deals)) {
+      if (!state.marks[g.id] && !state.games[g.id] && isWanted(g, state.settings)) lists.bigoff.push(g);
+    }
+  }
+  if (unlocked) {
+    lists.private = Object.values(state.private.games).filter(g => !state.private.hidden[g.id]);
+  }
   for (const [id, m] of Object.entries(state.marks)) {
-    const live = state.games[id];
+    const live = state.games[id] || state.deals[id];
     const g = { ...m.game, ...(live || {}), id, markedAt: m.at, live: Boolean(live) };
     (m.status === 'acquired' ? lists.acquired : lists.ignored).push(g);
   }
   const end = g => (g.endsAt ? new Date(g.endsAt).getTime() : Infinity);
   lists.available.sort((a, b) => end(a) - end(b) || a.title.localeCompare(b.title));
   lists.upcoming.sort((a, b) => new Date(a.startsAt || 0) - new Date(b.startsAt || 0));
+  lists.bigoff.sort((a, b) => b.discount - a.discount || a.title.localeCompare(b.title));
   lists.acquired.sort((a, b) => b.markedAt - a.markedAt);
   lists.ignored.sort((a, b) => b.markedAt - a.markedAt);
   return lists;
@@ -99,7 +113,12 @@ function showToast(text, undo) {
   }, 'Desfazer') : null);
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 5000);
+  toastTimer = setTimeout(() => { t.hidden = true; }, TOAST_MS);
+}
+
+async function hideFromPrivate(g) {
+  await hidePrivate(g.id);
+  showToast(`"${g.title}" ocultado.`, () => hidePrivate(g.id, false));
 }
 
 /* ---------- render ---------- */
@@ -108,6 +127,7 @@ function card(g) {
   const isNew = tab === 'available' && g.firstSeen && Date.now() - g.firstSeen < NEW_FOR_MS;
   const opened = tab === 'available' && state.opened[g.id];
   const dl = tab === 'available' || tab === 'upcoming' ? deadline(g) : null;
+  const openStore = () => chrome.tabs.create({ url: g.url });
 
   const actions = {
     available: [
@@ -118,6 +138,15 @@ function card(g) {
     upcoming: [
       h('button', { class: 'btn', onclick: () => openPage(g) }, 'Ver página'),
       h('button', { class: 'btn btn-ghost', onclick: () => act(g, 'ignored') }, 'Ignorar'),
+    ],
+    bigoff: [
+      h('button', { class: 'btn btn-primary', onclick: openStore }, 'Ver oferta'),
+      h('button', { class: 'btn', onclick: () => act(g, 'acquired') }, 'Já comprei'),
+      h('button', { class: 'btn btn-ghost', onclick: () => act(g, 'ignored') }, 'Ignorar'),
+    ],
+    private: [
+      h('button', { class: 'btn btn-primary', onclick: openStore }, 'Abrir'),
+      h('button', { class: 'btn btn-ghost', onclick: () => hideFromPrivate(g) }, 'Ocultar'),
     ],
     acquired: [
       h('button', { class: 'btn', onclick: () => openPage(g) }, 'Abrir na loja'),
@@ -142,7 +171,9 @@ function card(g) {
         h('span', { class: 'tag' }, STORES[g.store] || g.store),
         isNew ? h('span', { class: 'tag new' }, 'NOVO') : null,
         g.kind === 'dlc' ? h('span', { class: 'tag dlc' }, 'DLC') : null,
+        g.discount ? h('span', { class: 'tag off' }, `-${g.discount}%`) : null,
         g.worth ? h('span', { class: 'worth', title: 'Preço normal' }, g.worth) : null,
+        g.price && tab === 'bigoff' ? h('span', { class: 'price', title: 'Preço com desconto' }, g.price) : null,
         dl ? h('span', { class: dl.soon ? 'soon' : '' }, dl.text) : null,
         markedText ? h('span', {}, markedText) : null,
       ),
@@ -155,16 +186,24 @@ function card(g) {
 const EMPTY = {
   available: 'Nenhum jogo grátis pendente agora. Novos jogos aparecem aqui automaticamente.',
   upcoming: 'Nenhum jogo anunciado para os próximos dias.',
+  bigoff: 'Nenhum jogo caro ou popular com 90% ou mais de desconto agora.',
+  private: 'Nada por aqui ainda. A lista é atualizada junto com as outras buscas.',
   acquired: 'Você ainda não marcou nenhum jogo como adquirido.',
   ignored: 'Nenhum jogo ignorado.',
 };
 
 function renderList() {
+  if (tab === 'bigoff' && !state.settings.bigOff) tab = 'available';
   const lists = buildLists();
   for (const btn of document.querySelectorAll('.tabs button')) {
     btn.setAttribute('aria-selected', String(btn.dataset.tab === tab));
     btn.querySelector('.count').textContent = lists[btn.dataset.tab].length;
+    if (btn.dataset.tab === 'bigoff') btn.hidden = !state.settings.bigOff;
   }
+  const inPrivate = tab === 'private';
+  $('.tabs').hidden = inPrivate;
+  $('#private-bar').hidden = !inPrivate;
+  $('#private-bar .count').textContent = lists.private.length;
 
   const items = lists[tab].filter(matchesFilters);
   $('#list').replaceChildren(...items.map(card));
@@ -172,7 +211,7 @@ function renderList() {
   empty.hidden = items.length > 0;
   empty.textContent = lists[tab].length ? 'Nenhum resultado para esse filtro.' : EMPTY[tab];
 
-  const errors = state.meta.errors || [];
+  const errors = inPrivate ? state.private.errors || [] : state.meta.errors || [];
   const banner = $('#errors');
   banner.hidden = !errors.length;
   banner.textContent = errors.length ? `Algumas fontes falharam na última busca: ${errors.join(' · ')}` : '';
@@ -183,7 +222,10 @@ function renderList() {
 
 function renderStoreFilter() {
   const sel = $('#store-filter');
-  const present = new Set([...Object.values(state.games), ...Object.values(state.marks).map(m => m.game)].map(g => g?.store));
+  const present = new Set([
+    ...Object.values(state.games), ...Object.values(state.deals), ...Object.values(state.marks).map(m => m.game),
+    ...(unlocked ? Object.values(state.private.games) : []),
+  ].map(g => g?.store));
   const options = Object.entries(STORES).filter(([k]) => present.has(k));
   sel.replaceChildren(
     h('option', { value: '' }, 'Todas as lojas'),
@@ -198,6 +240,7 @@ function renderSettings() {
   $('#set-stores').replaceChildren(...Object.entries(STORES).map(([k, label]) =>
     h('label', {}, h('input', { type: 'checkbox', checked: s.stores[k], onchange: e => update(x => { x.stores[k] = e.target.checked; }) }), label)));
   $('#set-dlc').checked = s.includeDlc;
+  $('#set-bigoff').checked = s.bigOff;
   $('#set-notify').checked = s.notify;
   $('#set-interval').value = String(s.intervalHours);
 }
@@ -237,18 +280,20 @@ $('#btn-refresh').addEventListener('click', async () => {
   }
 });
 
+function showView(name) {
+  for (const v of ['list', 'settings', 'lock']) $(`#view-${v}`).hidden = v !== name;
+}
+
 $('#btn-settings').addEventListener('click', () => {
+  lockPrivate();
   const open = $('#view-settings').hidden;
-  $('#view-settings').hidden = !open;
-  $('#view-list').hidden = open;
+  showView(open ? 'settings' : 'list');
   if (open) renderSettings();
 });
-$('#btn-back').addEventListener('click', () => {
-  $('#view-settings').hidden = true;
-  $('#view-list').hidden = false;
-});
+$('#btn-back').addEventListener('click', () => showView('list'));
 
 $('#set-dlc').addEventListener('change', e => update(x => { x.includeDlc = e.target.checked; }));
+$('#set-bigoff').addEventListener('change', e => update(x => { x.bigOff = e.target.checked; }));
 $('#set-notify').addEventListener('change', e => update(x => { x.notify = e.target.checked; }));
 $('#set-interval').addEventListener('change', e => update(x => { x.intervalHours = Number(e.target.value); }));
 
@@ -277,6 +322,128 @@ $('#file-import').addEventListener('change', async e => {
     showToast(`Erro ao importar: ${err.message}`);
   }
 });
+
+/* ---------- área privada (escondida) ---------- */
+
+// Entrada discreta: segurar o ícone do topo. Um clique comum não faz nada.
+{
+  const logo = $('#logo');
+  let timer = null;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  logo.addEventListener('pointerdown', () => { cancel(); timer = setTimeout(() => { timer = null; openPrivate(); }, SECRET_PRESS_MS); });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) logo.addEventListener(ev, cancel);
+  logo.addEventListener('contextmenu', e => e.preventDefault());
+}
+
+function openPrivate() {
+  if (unlocked) return enterPrivate();
+  if (!state.lock.enabled) return renderSetup();
+  renderUnlock();
+}
+
+function enterPrivate() {
+  unlocked = true;
+  tab = 'private';
+  storeFilter = '';
+  showView('list');
+  renderStoreFilter();
+  renderList();
+}
+
+function lockPrivate() {
+  if (!unlocked && tab !== 'private') return;
+  unlocked = false;
+  if (tab === 'private') tab = 'available';
+  storeFilter = '';
+  renderStoreFilter();
+  renderList();
+}
+
+function cancelLockView() {
+  showView('list');
+}
+
+function lockForm({ title, text, fields, submit, extra = [] }) {
+  const error = h('p', { class: 'error', role: 'alert' });
+  const form = h('form', { class: 'checks' },
+    ...fields,
+    error,
+    h('div', { class: 'actions' },
+      ...extra,
+      h('button', { type: 'button', class: 'btn btn-ghost', onclick: cancelLockView }, 'Cancelar'),
+      h('button', { type: 'submit', class: 'btn btn-primary' }, 'Continuar'),
+    ),
+  );
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    error.textContent = '';
+    try {
+      await submit(error);
+    } catch (err) {
+      error.textContent = err?.message || String(err);
+    }
+  });
+  $('#view-lock').replaceChildren(h('h2', {}, title), text ? h('p', { class: 'hint' }, text) : null, form);
+  showView('lock');
+  form.querySelector('input')?.focus();
+}
+
+async function renderSetup() {
+  const bio = await biometricAvailable();
+  const pw = h('input', { type: 'password', placeholder: 'Senha (mínimo 4 caracteres)', autocomplete: 'new-password', required: true, minlength: 4 });
+  const pw2 = h('input', { type: 'password', placeholder: 'Repita a senha', autocomplete: 'new-password', required: true });
+  const useBio = h('input', { type: 'checkbox', checked: bio });
+  lockForm({
+    title: 'Área privada (+18)',
+    text: 'Lista jogos grátis adultos do itch.io. Ela não aparece em lugar nenhum: para abrir, segure o ícone do radar no topo por 2 segundos. '
+      + (bio ? 'O acesso pede a biometria do sistema; a senha fica como reserva.' : 'Este aparelho não tem biometria disponível: o acesso será por senha.'),
+    fields: [pw, pw2, bio ? h('label', {}, useBio, 'Usar biometria (Touch ID / Windows Hello)') : null],
+    submit: async error => {
+      if (pw.value !== pw2.value) { error.textContent = 'As senhas não conferem.'; return; }
+      let lock;
+      try {
+        lock = await createLock(pw.value, bio && useBio.checked);
+      } catch {
+        // Biometria recusada ou indisponível nesta janela: segue só com a senha.
+        lock = await createLock(pw.value, false);
+        showToast('Biometria não configurada. O acesso será por senha.');
+      }
+      await saveLock(lock);
+      state.lock = lock;
+      enterPrivate();
+    },
+  });
+}
+
+function renderUnlock() {
+  const pw = h('input', { type: 'password', placeholder: 'Senha', autocomplete: 'current-password', required: true });
+  const tryBio = async () => {
+    try {
+      if (await checkBiometric(state.lock)) enterPrivate();
+    } catch {
+      // cancelado ou indisponível: fica a senha
+    }
+  };
+  lockForm({
+    title: 'Verificação',
+    fields: [pw],
+    extra: state.lock.credId ? [h('button', { type: 'button', class: 'btn', onclick: tryBio }, 'Usar biometria')] : [],
+    submit: async error => {
+      if (await checkPassword(state.lock, pw.value)) enterPrivate();
+      else { error.textContent = 'Senha incorreta.'; pw.select(); }
+    },
+  });
+  if (state.lock.credId) tryBio();
+}
+
+$('#btn-private-lock').addEventListener('click', lockPrivate);
+$('#btn-private-off').addEventListener('click', async () => {
+  if (!confirm('Desativar a área privada? A senha, a biometria e a lista dela serão apagadas.')) return;
+  await disablePrivate();
+  lockPrivate();
+});
+// Na versão em aba, sair da aba bloqueia.
+document.addEventListener('visibilitychange', () => { if (document.hidden) lockPrivate(); });
 
 chrome.storage.onChanged.addListener((_changes, area) => { if (area === 'local') load(); });
 

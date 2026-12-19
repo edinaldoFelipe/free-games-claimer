@@ -1,6 +1,6 @@
 // Busca periódica, contador no ícone e notificações. Roda no service worker.
 
-import { fetchAll, STORES } from './sources.js';
+import { fetchAll, fetchBigOff, fetchPrivate, STORES } from './sources.js';
 import { getState, isWanted, pendingGames } from './storage.js';
 
 export const ALARM = 'radar-refresh';
@@ -17,8 +17,22 @@ export function refresh() {
 async function doRefresh() {
   const state = await getState();
   const now = Date.now();
-  const { games, errors } = await fetchAll(state.settings);
-  const meta = { ...state.meta, lastRun: now, errors };
+  const [{ games, errors }, bigOff, priv] = await Promise.all([
+    fetchAll(state.settings),
+    state.settings.bigOff ? fetchBigOff(state.settings) : { deals: {}, errors: [] },
+    state.lock.enabled ? fetchPrivate() : null,
+  ]);
+  // Big off e área privada são salvos à parte: falhas nelas não apagam a lista de grátis.
+  if (bigOff.deals) await chrome.storage.local.set({ deals: bigOff.deals });
+  if (priv) {
+    // Relê: o usuário pode ter ocultado um jogo ou desativado a área durante a busca.
+    const { lock, private: cur = {} } = await chrome.storage.local.get(['lock', 'private']);
+    if (lock?.enabled) {
+      await chrome.storage.local.set({ private: { ...cur, games: priv.games || cur.games || {}, errors: priv.errors } });
+    }
+  }
+  // Os erros da área privada não aparecem no aviso público.
+  const meta = { ...state.meta, lastRun: now, errors: [...errors, ...bigOff.errors] };
 
   if (!games) { // todas as fontes falharam: mantém a lista anterior
     await chrome.storage.local.set({ meta });

@@ -8,7 +8,8 @@
     "https://www.gamerpower.com/*",
     "https://store-site-backend-static-ipv4.ak.epicgames.com/*",
     "https://store.steampowered.com/*",
-    "https://catalog.gog.com/*"
+    "https://catalog.gog.com/*",
+    "https://itch.io/*"
   ],
   "background": {
     "service_worker": "background.js",
