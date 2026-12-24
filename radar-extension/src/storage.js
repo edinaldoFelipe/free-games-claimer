@@ -87,15 +87,40 @@ export async function exportBackup() {
   return { app: 'radar-jogos-gratis', version: 1, exportedAt: new Date().toISOString(), marks, settings };
 }
 
+// Configurações lidas de um arquivo: chaves desconhecidas e valores inválidos voltam ao padrão.
+function cleanSettings(raw) {
+  const out = {};
+  for (const [key, base] of Object.entries(DEFAULT_SETTINGS)) {
+    const v = raw?.[key];
+    if (typeof base === 'object') {
+      out[key] = Object.fromEntries(Object.entries(base).map(([k, on]) => [k, typeof v?.[k] === 'boolean' ? v[k] : on]));
+    } else if (typeof base === 'number') {
+      out[key] = Number.isFinite(v) && v >= 1 && v <= 168 ? v : base; // só intervalHours
+    } else out[key] = typeof v === typeof base ? v : base;
+  }
+  return out;
+}
+
+const isObject = v => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isHttps = url => typeof url === 'string' && url.startsWith('https://');
+
+const validMark = m => isObject(m)
+  && ['acquired', 'ignored'].includes(m.status)
+  && Number.isFinite(m.at)
+  && isObject(m.game)
+  && typeof m.game.title === 'string'
+  && Object.hasOwn(STORES, m.game.store)
+  && isHttps(m.game.url)
+  && (m.game.image == null || isHttps(m.game.image));
+
 export async function importBackup(data) {
-  if (data?.app !== 'radar-jogos-gratis' || typeof data.marks !== 'object') throw new Error('Arquivo de backup inválido.');
+  if (data?.app !== 'radar-jogos-gratis' || !isObject(data.marks)) throw new Error('Arquivo de backup inválido.');
   const { marks = {} } = await chrome.storage.local.get('marks');
   const merged = { ...marks };
   for (const [id, m] of Object.entries(data.marks)) {
-    if (!m || !['acquired', 'ignored'].includes(m.status) || typeof m.game?.title !== 'string') continue;
-    if (!merged[id] || merged[id].at < m.at) merged[id] = m;
+    if (validMark(m) && m.game.id === id && (!merged[id] || merged[id].at < m.at)) merged[id] = m;
   }
-  await chrome.storage.local.set({ marks: merged, settings: mergeSettings(data.settings) });
+  await chrome.storage.local.set({ marks: merged, settings: cleanSettings(data.settings) });
   return Object.keys(merged).length - Object.keys(marks).length;
 }
 

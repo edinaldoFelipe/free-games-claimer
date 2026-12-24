@@ -426,7 +426,8 @@ async function renderSetup() {
   lockForm({
     title: 'Área privada',
     text: 'Lista jogos grátis adultos do itch.io. Ela não aparece em lugar nenhum: para abrir, segure o ícone do radar no topo por 2 segundos. '
-      + (bio ? 'O acesso pede a biometria do sistema; a senha fica como reserva.' : 'Este aparelho não tem biometria disponível: o acesso será por senha.'),
+      + (bio ? 'O acesso pede a biometria do sistema; a senha fica como reserva.' : 'Este aparelho não tem biometria disponível: o acesso será por senha.')
+      + ' É só uma trava de tela: a lista fica salva sem criptografia no perfil do Chrome.',
     fields: [pw, pw2, bio ? h('label', {}, useBio, 'Usar biometria (Touch ID / Windows Hello)') : null],
     submit: async error => {
       if (pw.value !== pw2.value) { error.textContent = 'As senhas não conferem.'; return; }

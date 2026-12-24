@@ -60,7 +60,8 @@ Depois de baixar uma versão nova dos arquivos (`git pull` ou um novo ZIP), abra
 
 - Nenhum dado pessoal sai do seu computador. A extensão só consulta (sem cookies) as lojas e fontes que você ativou e carrega as capas dos jogos dos servidores de imagem delas.
 - O histórico e as configurações ficam no armazenamento local do Chrome (`chrome.storage.local`).
-- Permissões pedidas: `storage` (guardar a lista), `alarms` (busca periódica), `notifications` (avisos) e acesso aos endereços das quatro fontes.
+- Permissões pedidas: `storage` (guardar a lista), `alarms` (busca periódica), `notifications` (avisos) e acesso aos endereços das quatro fontes e do itch.io, usado por uma seção opcional que vem desligada.
+- A trava dessa seção é só visual: os dados dela ficam sem criptografia no perfil do Chrome.
 
 ## Estrutura
 
@@ -76,6 +77,8 @@ radar-extension/
 ```
 
 Não há etapa de build nem dependências npm: os arquivos são carregados direto pelo Chrome.
+
+Testes dos leitores de fontes e do backup: `node --test` (Node 24, sem instalar nada).
 
 ## Créditos e licença
 
